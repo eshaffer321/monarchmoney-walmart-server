@@ -12,6 +12,18 @@ Each bug fix entry should include:
 
 ## Bug Fixes
 
+### 2026-12-26: Failed SQLite ledger saves after Monarch writes still reported a successful sync
+
+**Description** After a successful Monarch write, `recordSuccessWithResult` (`internal/application/sync/recording.go`) logged `SaveRecord` failures and returned `false`, and `recordOrderTransactions` logged `ReplaceOrderTransactions` failures and returned nothing. Callers (`orchestrator.go`, `amazon_returns.go`, and `split_recovery.go`) still incremented `ProcessedCount` / `RefundProcessedCount`, left `ErrorCount` at `0`, emitted `OutcomeProcessed` / `OutcomeRefund`, and exited `0`.
+
+**Regression tests** `TestLedgerSaveError_NormalOrderSaveRecordFailsAndRecovers`, `TestLedgerSaveError_SaveRecordFailurePreservesClaimAndReview`, `TestLedgerSaveError_ReplaceOrderTransactionsFails`, `TestLedgerSaveError_DryRunSaveRecordFails`, `TestLedgerSaveError_FinishRecoveredSplitReplaceOrderTransactionsFails`, and `TestLedgerSaveError_AmazonRefundGroupSaveFails` in `internal/application/sync/ledger_save_error_test.go`, plus `TestLedgerSaveFailure_ExitCodeAndJSON` in `internal/cli/ledger_save_exit_test.go`. Updated `newInterruptedSplit` (`split_recovery_test.go`) and `TestProcessAmazonReturnsReleasesEarlierCreditOnlyWhenSaved` (`amazon_returns_test.go`).
+
+**Fix** Changed `recordSuccessWithResult`, `recordOrderTransactions`, and `persistCommittedResult` to return wrapped errors. Callers now match the existing partial-error precedent: increment `ErrorCount`, append the wrapped error (prefixing live failures with `"monarch updated, but ..."` and dry-run failures with `"record dry-run result: ..."`), leave `ProcessedCount` / `RefundProcessedCount` unchanged, emit `OutcomeError` while preserving committed transaction/split/refund metadata on `OrderReport`, keep `TransactionClaims` holds and `unmatched_orders` open, and still persist user review overrides when Monarch was updated.
+
+**Reference** Branch `fix/ledger-save-error-propagation`.
+
+---
+
 ### 2026-12-26: `credentials.Store.Delete` resurrected stale keyring active selection when deleting a winning fallback-file active provider
 
 **Description** In `(*fallbackStore).deleteLocked` (`internal/infrastructure/credentials/store.go`), `fileBeatsKeyring` required `fileMeta.Provider != key`. When the OS keyring still held an older active pointer for another provider and the fallback file held a newer active selection for `key`, calling `Delete(key)` treated keyring as holding a newer active selection (`keyringHasNewerOtherActive = true`), deleted `key` from the file without stamping a clear sequence, and left the stale keyring active pointer intact—resurrecting the old provider on the next `GetActive()`. This became reachable through the sole public clear-active API once `SetActive("")` was removed.
