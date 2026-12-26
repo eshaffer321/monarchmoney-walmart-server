@@ -12,6 +12,18 @@ Each bug fix entry should include:
 
 ## Bug Fixes
 
+### 2026-12-26: CLI help overstated `-dry-run` isolation and `-order-id` support, and `walmart -order-id` failed late
+
+**Description** Top-level and shared provider help described `-dry-run` as `"Run without making changes"` even though dry runs persist dry-run state and category cache entries in local SQLite, and offered `-order-id` without noting that Walmart always rejects it and Costco supports warehouse receipt barcodes only. Passing `-order-id` to `itemize walmart` also ran config loading and Monarch preflight before failing at runtime with exit code `1` (including whitespace-only values).
+
+**Regression tests** `TestRouter_WalmartRejectsOrderIDEarly` (plain, whitespace-only, and JSON) and `TestHelpWording_DryRunAndOrderID` in `internal/cli/help_wording_test.go`, plus updated `internal/cli/router_test.go` and `internal/cli/sync_all_test.go`.
+
+**Fix** Rejected `providerName == "walmart" && flags.OrderID != ""` early in `runProvider` (`internal/cli/router.go`) with `ExitCodeUsage` (`2`) before loading config or running sync, and updated `-dry-run` and `-order-id` help/error wording across `usage.go`, `flags.go`, `sync_all.go`, and `docs/configuration.md`.
+
+**Reference** Branch `fix/cli-help-and-walmart-order-id`.
+
+---
+
 ### 2026-12-26: `credentials.Store.Delete` resurrected stale keyring active selection when deleting a winning fallback-file active provider
 
 **Description** In `(*fallbackStore).deleteLocked` (`internal/infrastructure/credentials/store.go`), `fileBeatsKeyring` required `fileMeta.Provider != key`. When the OS keyring still held an older active pointer for another provider and the fallback file held a newer active selection for `key`, calling `Delete(key)` treated keyring as holding a newer active selection (`keyringHasNewerOtherActive = true`), deleted `key` from the file without stamping a clear sequence, and left the stale keyring active pointer intact—resurrecting the old provider on the next `GetActive()`. This became reachable through the sole public clear-active API once `SetActive("")` was removed.
