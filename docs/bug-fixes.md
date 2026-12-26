@@ -12,6 +12,18 @@ Each bug fix entry should include:
 
 ## Bug Fixes
 
+### 2026-12-26: Target, Walmart, and Home Depot dropped failed detail fetches from `FetchResult.PartialErrors`
+
+**Description** Non-fatal per-order detail errors in Target (`internal/adapters/providers/target/provider.go`), Walmart (`internal/adapters/providers/walmart/provider.go`), and Home Depot (`internal/adapters/providers/homedepot/provider.go`) were logged and skipped without populating `FetchResult.PartialErrors`. Target and Walmart could return an apparently clean empty sync when every attempted detail failed, Walmart could swallow `context.Canceled`/`context.DeadlineExceeded` on the final order's `GetOrderWithGroup` call, and Home Depot hid failed purchases whenever at least one other purchase succeeded.
+
+**Regression tests** `TestFetchOrdersErrors`, `TestOrderChargedInParts`, and `TestItemWithoutName` in `internal/adapters/providers/target/provider_test.go`; `TestProvider_FetchOrders_PartialDetailFailures` in `internal/adapters/providers/walmart/provider_test.go`; `TestProvider_FetchOrders_SkipsFailedDetail` and `TestProvider_FetchOrders_RejectsIncompleteInstoreIdentity` in `internal/adapters/providers/homedepot/`; and `TestProviderPartialFetch_SummaryJSONAndExitCode` in `internal/cli/provider_partial_fetch_test.go`.
+
+**Fix** Accumulated wrapped (and, for Home Depot, sanitized) per-order detail errors in `PartialErrors` across all three providers, preserved `PartialErrors` on Target's `MaxOrders` early return, returned fatal errors when all attempted lookups failed with no usable orders remaining (and on Walmart `ctx.Err()`/cancellation during detail fetch), kept intentional skips (including Home Depot unreadable refunds) separate, and updated `internal/adapters/providers/types.go` and `docs/adding-providers.md`.
+
+**Reference** Branch `fix/provider-partial-fetch-errors`.
+
+---
+
 ### 2026-12-26: `credentials.Store.Delete` resurrected stale keyring active selection when deleting a winning fallback-file active provider
 
 **Description** In `(*fallbackStore).deleteLocked` (`internal/infrastructure/credentials/store.go`), `fileBeatsKeyring` required `fileMeta.Provider != key`. When the OS keyring still held an older active pointer for another provider and the fallback file held a newer active selection for `key`, calling `Delete(key)` treated keyring as holding a newer active selection (`keyringHasNewerOtherActive = true`), deleted `key` from the file without stamping a clear sequence, and left the stale keyring active pointer intact—resurrecting the old provider on the next `GetActive()`. This became reachable through the sole public clear-active API once `SetActive("")` was removed.
